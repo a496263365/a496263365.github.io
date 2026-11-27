@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import unittest
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlsplit, urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / '_site'
@@ -27,6 +27,7 @@ class Page(HTMLParser):
         self.navigation_anchors = []
         self._in_site_nav = False
         self.images = []
+        self.assets = []
         self.ids = set()
         self.metadata = {}
         self.feed(path.read_text(encoding='utf-8'))
@@ -50,6 +51,10 @@ class Page(HTMLParser):
                 self.navigation_anchors.append(attrs)
         if tag == 'img' and attrs.get('src'):
             self.images.append(attrs['src'])
+        if tag in ('img', 'script') and attrs.get('src'):
+            self.assets.append(attrs['src'])
+        if tag == 'link' and attrs.get('rel') == 'stylesheet':
+            self.assets.append(attrs['href'])
         if tag == 'meta':
             self.metadata[attrs.get('name', attrs.get('property'))] = attrs.get('content')
 
@@ -63,6 +68,25 @@ class Page(HTMLParser):
 
 
 class ProfileTests(unittest.TestCase):
+    def test_mirrors_keep_internal_navigation_and_assets_on_current_host(self):
+        hosts = ('a496263365.github.io', 'lixutian.github.io')
+        for route, page in self.pages.items():
+            with self.subTest(route=route):
+                for url in page.links + page.assets:
+                    self.assertNotIn(urlsplit(url).hostname, hosts, url)
+                for url in page.navigation_links:
+                    self.assertTrue(url.startswith('/') and not url.startswith('//'), url)
+                    for host in hosts:
+                        self.assertEqual(urlsplit(urljoin('https://' + host + '/' + route, url)).hostname, host)
+                for asset in page.assets:
+                    if urlsplit(asset).scheme or asset.startswith('//'):
+                        continue
+                    self.assertTrue(asset.startswith('/'), asset)
+                self.assertIn('/assets/css/main.css', page.assets)
+                self.assertIn('/assets/js/main.min.js', page.assets)
+                self.assertIn('/images/profile.jpg', page.assets)
+
+
     def test_featx_presentation_resources(self):
         video = 'https://youtu.be/OZqKZ4Ii-yM?si=aRMrJyVAStnFKE2N'
         for route in ['index.html', 'publications/index.html', 'publication/featx/index.html']:
