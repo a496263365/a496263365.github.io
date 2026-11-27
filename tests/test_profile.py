@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import unittest
+import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit, urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +69,38 @@ class Page(HTMLParser):
 
 
 class ProfileTests(unittest.TestCase):
+    def test_sitemap_contains_only_personal_content(self):
+        namespace = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+        urls = [node.text for node in ET.parse(SITE / 'sitemap.xml').iter(namespace + 'loc')]
+        self.assertEqual({urlsplit(url).path for url in urls}, {
+            '/', '/cv/', '/publications/', '/teaching/', '/sitemap/',
+            '/publication/featx/', '/publication/featlens/', '/publication/featoutline/',
+            '/files/cv.pdf', '/files/featx/slides.pdf', '/files/featx/poster.pdf',
+        })
+        for path in ['portfolio', 'posts', 'talks', 'talkmap', 'markdown',
+                     'categories', 'tags', 'non-menu-page', 'year-archive',
+                     'collection-archive', 'page-archive', 'archive-layout-with-content',
+                     'terms', 'markdown_generator']:
+            self.assertFalse((SITE / path).exists(), path)
+        for kind in ['paper', 'slides']:
+            for number in range(1, 4):
+                self.assertFalse((SITE / 'files' / f'{kind}{number}.pdf').exists())
+        verification = 'google503d291b7a29c426.html'
+        self.assertEqual((ROOT / verification).read_bytes(), (SITE / verification).read_bytes())
+        for route in ['teaching/index.html', 'sitemap/index.html']:
+            page = Page(SITE / route)
+            for link in page.links:
+                parsed = urlsplit(link)
+                if parsed.scheme or parsed.netloc:
+                    continue
+                destination = SITE / unquote(parsed.path).lstrip('/')
+                self.assertTrue(destination.is_file() or (destination / 'index.html').is_file(), link)
+        teaching = Page(SITE / 'teaching/index.html').content
+        self.assertIn('2026 Spring', teaching)
+        self.assertIn('Data Structures and Algorithms B', teaching)
+        self.assertNotIn('Teaching experience', teaching)
+
+
     def test_mirrors_keep_internal_navigation_and_assets_on_current_host(self):
         hosts = ('a496263365.github.io', 'lixutian.github.io')
         for route, page in self.pages.items():

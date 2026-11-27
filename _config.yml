@@ -180,6 +180,10 @@ exclude:
   - local
   - log
   - node_modules
+  - markdown_generator
+  - talkmap.py
+  - talkmap.ipynb
+  - CONTRIBUTING.md
   - package.json*
   - Rakefile
   - README
@@ -232,6 +236,11 @@ collections:
 
 # These settings control how pages and collections are included in the site
 defaults:
+  # Keep the ownership verification file accessible, but out of search sitemaps.
+  - scope:
+      path: "google503d291b7a29c426.html"
+    values:
+      sitemap: false
   # _posts
   - scope:
       path: ""
@@ -328,11 +337,9 @@ whitelist:
 #  - <base_path/categories/my-awesome-category/index.html ~> path: /categories/
 #  - <base_path/my-awesome-category/index.html ~> path: /
 category_archive:
-  type: liquid
-  path: /categories/
+  type: false
 tag_archive:
-  type: liquid
-  path: /tags/
+  type: false
 # https://github.com/jekyll/jekyll-archives
 # jekyll-archives:
 #   enabled:
