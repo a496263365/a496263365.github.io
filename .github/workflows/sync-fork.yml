@@ -1,0 +1,64 @@
+name: Sync Fork
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-fork-master
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'a496263365/a496263365.github.io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - name: Checkout mirror
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Match upstream master exactly
+        id: sync
+        run: bash scripts/sync-mirror.sh
+
+      # GITHUB_TOKEN pushes do not automatically trigger branch-based Pages builds.
+      - name: Build and verify mirror website
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.sync.outputs.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/pages/builds"
+          latest=$(gh api "$endpoint/latest")
+          status=$(jq -r .status <<< "$latest")
+          commit=$(jq -r .commit <<< "$latest")
+          if [[ "$commit" != "$TARGET_SHA" || "$status" == 'errored' ]]; then
+            gh api --method POST "$endpoint"
+          fi
+          for attempt in $(seq 1 36); do
+            latest=$(gh api "$endpoint/latest")
+            status=$(jq -r .status <<< "$latest")
+            commit=$(jq -r .commit <<< "$latest")
+            if [[ "$commit" == "$TARGET_SHA" && "$status" == 'built' ]]; then
+              echo "Mirror website deployed at $TARGET_SHA"
+              exit 0
+            fi
+            if [[ "$commit" == "$TARGET_SHA" && "$status" == 'errored' ]]; then
+              jq '.error' <<< "$latest"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo 'Timed out waiting for the mirror website deployment.' >&2
+          exit 1
